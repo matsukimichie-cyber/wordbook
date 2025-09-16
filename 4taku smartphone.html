@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>単語クイズ</title>
+  <style>
+    body {
+      font-family: 'Arial', sans-serif;
+      text-align: center;
+      padding: 15px;
+      background: #f0f0f0;
+    }
+
+    h1 { color: #333; font-size: 24px; margin-bottom: 10px; }
+
+    textarea {
+      width: 90%;
+      height: 200px;
+      margin: 10px auto;
+      padding: 10px;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+    }
+
+    input[type="text"] {
+      width: 60%;
+      padding: 10px;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      margin-bottom: 10px;
+    }
+
+    select {
+      width: 60%;
+      padding: 10px;
+      font-size: 16px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+
+    button {
+      padding: 12px 20px;
+      margin: 8px 5px;
+      font-size: 18px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      background-color: #333;
+      color: #fff;
+      transition: 0.3s;
+      width: 80%;
+      max-width: 300px;
+    }
+
+    button:hover { background-color: #555; }
+
+    .option {
+      display: block;
+      margin: 12px auto;
+      padding: 15px 20px;
+      font-size: 18px;
+      font-weight: bold;
+      border-radius: 12px;
+      border: 2px solid #333;
+      cursor: pointer;
+      background-color: #fff;
+      color: #333;
+      transition: all 0.3s ease;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      width: 90%;
+      max-width: 350px;
+    }
+
+    .option.correct {
+      background-color: rgba(255,182,193,0.5);
+      color: #000;
+      font-weight: bold;
+    }
+
+    .option.wrong {
+      background-color: rgba(200,200,200,0.5);
+      color: #000;
+      font-weight: bold;
+    }
+
+    #quiz, #result-screen { display: none; }
+
+    #question { font-size: 20px; margin: 20px 0; }
+    #result { margin: 15px; font-weight: bold; font-size: 18px; }
+
+    table { margin: 10px auto; border-collapse: collapse; width: 90%; max-width: 400px; }
+    td, th { border: 1px solid #ccc; padding: 5px 10px; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <h1>単語クイズ</h1>
+
+  <div id="input-screen">
+    <p>単語と意味を1行ずつ入力してください（カンマ or タブ区切り）</p>
+    <textarea id="bulk-input" placeholder="例：apple, りんご\ndog, 犬\ncar, 車"></textarea>
+
+    <div>
+      <input type="text" id="wordlist-name" placeholder="単語帳の名前"><br>
+      <button onclick="saveWordlist()">保存</button>
+    </div>
+
+    <div>
+      <select id="wordlist-select"></select><br>
+      <button onclick="loadWordlist()">読み込み</button>
+      <button onclick="deleteWordlist()">削除</button>
+    </div>
+
+    <button onclick="startQuiz()">スタート</button>
+  </div>
+
+  <div id="quiz">
+    <div id="question"></div>
+    <div id="options"></div>
+    <div id="result"></div>
+    <button onclick="interruptQuiz()">中断</button>
+  </div>
+
+  <div id="result-screen">
+    <h2>クイズ終了！</h2>
+    <div id="mistakes-section"></div>
+    <button onclick="retryQuiz()">Retry（全体）</button>
+    <button onclick="retryMistakes()">Mistake Only（間違えた問題のみ）</button>
+    <button onclick="backToInput()">単語の入力に戻る</button>
+  </div>
+
+  <script>
+    let words = [];
+    let current = 0;
+    let mistakes = [];
+    let activeList = [];
+
+    window.onload = () => { refreshWordlistSelect(); };
+
+    function refreshWordlistSelect() {
+      const select = document.getElementById("wordlist-select");
+      select.innerHTML = "";
+      for (let i=0; i<localStorage.length; i++) {
+        const key = localStorage.key(i);
+        const option = document.createElement("option");
+        option.value = key;
+        option.textContent = key;
+        select.appendChild(option);
+      }
+    }
+
+    function saveWordlist() {
+      const name = document.getElementById("wordlist-name").value.trim();
+      const text = document.getElementById("bulk-input").value.trim();
+      if (!name) { alert("単語帳に名前をつけてください"); return; }
+      if (!text) { alert("保存する単語が入力されていません"); return; }
+      localStorage.setItem(name, text);
+      refreshWordlistSelect();
+      alert(`「${name}」を保存しました！`);
+    }
+
+    function loadWordlist() {
+      const select = document.getElementById("wordlist-select");
+      const name = select.value;
+      if (!name) { alert("読み込む単語帳を選んでください"); return; }
+      const text = localStorage.getItem(name);
+      document.getElementById("bulk-input").value = text;
+      document.getElementById("wordlist-name").value = name;
+      alert(`「${name}」を読み込みました！`);
+    }
+
+    function deleteWordlist() {
+      const select = document.getElementById("wordlist-select");
+      const name = select.value;
+      if (!name) { alert("削除する単語帳を選んでください"); return; }
+      if (confirm(`「${name}」を削除しますか？`)) {
+        localStorage.removeItem(name);
+        refreshWordlistSelect();
+      }
+    }
+
+    function startQuiz() {
+      const text = document.getElementById("bulk-input").value.trim();
+      words = [];
+      mistakes = [];
+      text.split(/\n/).forEach(line => {
+        let parts = line.split(/[\t,]/);
+        if (parts.length >= 2) {
+          let w = parts[0].trim();
+          let m = parts[1].trim();
+          if (w && m) words.push({ word: w, meaning: m });
+        }
+      });
+
+      if (words.length < 4) { alert("少なくとも4組の単語と意味を入力してください！"); return; }
+
+      activeList = [...words]; shuffle(activeList);
+
+      document.getElementById("input-screen").style.display = "none";
+      document.getElementById("quiz").style.display = "block";
+      document.getElementById("result-screen").style.display = "none";
+
+      current = 0;
+      nextQuestion();
+    }
+
+    function shuffle(array) { return array.sort(() => Math.random() - 0.5); }
+
+    function nextQuestion() {
+      document.getElementById("result").textContent = "";
+      if (current >= activeList.length) { endQuiz(); return; }
+
+      const q = activeList[current];
+      document.getElementById("question").textContent = `「${q.word}」の意味は？`;
+
+      let options = [q.meaning];
+      const others = activeList.filter(w => w !== q).map(w => w.meaning);
+      shuffle(others);
+      options = options.concat(others.slice(0, 3));
+      shuffle(options);
+
+      const optionsDiv = document.getElementById("options");
+      optionsDiv.innerHTML = "";
+      options.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.textContent = opt;
+        btn.className = "option";
+        btn.onclick = () => handleAnswer(q, opt, btn);
+        optionsDiv.appendChild(btn);
+      });
+    }
+
+    function handleAnswer(question, selected, btn) {
+      const buttons = document.querySelectorAll(".option");
+      buttons.forEach(b => b.disabled = true);
+
+      if (selected === question.meaning) {
+        btn.classList.add("correct");
+        document.getElementById("result").textContent = "正解！";
+      } else {
+        btn.classList.add("wrong");
+        buttons.forEach(b => { if (b.textContent === question.meaning) { b.classList.add("correct"); } });
+        document.getElementById("result").textContent = "不正解…";
+        mistakes.push(question);
+      }
+
+      setTimeout(nextQuestion, 1000);
+    }
+
+    function endQuiz() {
+      document.getElementById("quiz").style.display = "none";
+      document.getElementById("result-screen").style.display = "block";
+
+      const section = document.getElementById("mistakes-section");
+      if (mistakes.length === 0) {
+        section.innerHTML = "<p>全問正解！すばらしい🎉</p>";
+      } else {
+        let html = "<h3>間違えた単語一覧</h3><table><tr><th>単語</th><th>意味</th></tr>";
+        mistakes.forEach(m => { html += `<tr><td>${m.word}</td><td>${m.meaning}</td></tr>`; });
+        html += "</table>";
+        section.innerHTML = html;
+      }
+    }
+
+    function retryQuiz() { current = 0; mistakes = []; activeList = [...words]; shuffle(activeList); document.getElementById("quiz").style.display="block"; document.getElementById("result-screen").style.display="none"; nextQuestion(); }
+    function retryMistakes() { if (mistakes.length===0){alert("間違えた問題はありません！");return;} activeList=[...mistakes]; shuffle(activeList); mistakes=[]; current=0; document.getElementById("quiz").style.display="block"; document.getElementById("result-screen").style.display="none"; nextQuestion(); }
+    function backToInput() { document.getElementById("input-screen").style.display="block"; document.getElementById("quiz").style.display="none"; document.getElementById("result-screen").style.display="none"; }
+    function interruptQuiz(){ if(confirm("クイズを中断して入力画面に戻りますか？")) backToInput(); }
+  </script>
+</body>
+</html>
